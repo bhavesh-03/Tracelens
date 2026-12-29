@@ -225,3 +225,9 @@ class TestDiagnosis:
         assert d.has_root_cause
         assert d.to_dict()["root_cause_agent"] == "security_auditor"
         assert d.to_dict()["root_cause_score"] == 0.91
+
+
+def test_duplicate_step_ids_are_rejected() -> None:
+    step = TraceStep(step_id="s", agent_name="a", step_type="agent")
+    with pytest.raises(ValueError, match="duplicate step_id"):
+        Trace(trace_id="t", query="q", final_answer="a", steps=[step, step])

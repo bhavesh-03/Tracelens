@@ -18,20 +18,22 @@ def run_ast_linter(code: str) -> str:
 def run_security_scanner(code: str) -> str:
     """Uses Regex rules to find obvious vulnerabilities."""
     issues = []
-    
+
     # Check for hardcoded secrets
-    if re.search(r'(api_key|password|secret|token)\s*=\s*[\'"][a-zA-Z0-9_\-]+[\'"]', code, re.IGNORECASE):
+    secret_pattern = r'(api_key|password|secret|token)\s*=\s*[\'"][a-zA-Z0-9_\-]+[\'"]'
+    if re.search(secret_pattern, code, re.IGNORECASE):
         issues.append("Hardcoded secret or API key detected.")
-        
+
     # Check for dangerous builtins
     if re.search(r'\b(eval|exec)\(', code):
         issues.append("Dangerous use of `eval()` or `exec()` detected.")
-        
+
     # Check for raw SQL interpolation
-    if re.search(r'SELECT.*FROM.*%.*s', code, re.IGNORECASE) or re.search(r'SELECT.*FROM.*f[\'"]', code, re.IGNORECASE):
+    sql_patterns = (r'SELECT.*FROM.*%.*s', r'f[\'"]\s*SELECT.*FROM.*\{')
+    if any(re.search(pattern, code, re.IGNORECASE) for pattern in sql_patterns):
         issues.append("Possible SQL Injection vulnerability (string formatting in SQL query).")
 
     if not issues:
         return "PASS: No obvious security vulnerabilities found."
-    
+
     return "FAIL: Security issues found:\n- " + "\n- ".join(issues)

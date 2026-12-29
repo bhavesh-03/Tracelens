@@ -168,7 +168,7 @@ class TestContextManager:
         trace = tracer.finalize(query="hello", final_answer="world")
         assert trace.project_name == "my_project"
         assert len(trace.steps) == 1
-        
+
         step = trace.steps[0]
         assert step.agent_name == "cm_agent"
         assert step.io.input_text == "hello"
@@ -185,16 +185,16 @@ class TestContextManager:
             io_root.output_text = "a"
 
         trace = tracer.finalize(query="q", final_answer="a")
-        
+
         assert len(trace.steps) == 2
-        
+
         # Child completes first because its with-block exits before root's
         child_step = trace.steps[0]
         root_step = trace.steps[1]
-        
+
         assert child_step.agent_name == "child"
         assert root_step.agent_name == "root"
-        
+
         assert root_step.parent_step_id is None
         assert child_step.parent_step_id == root_step.step_id
 
@@ -211,6 +211,33 @@ class TestAsyncCapture:
 
         result = await async_fn("test")
         assert result == "async result"
-        
+
         trace = tracer.finalize("test", "async result")
         assert len(trace.steps) == 1
+
+
+def test_parent_ids_express_a_fan_in() -> None:
+    tracer = TraceLensCapture()
+    with tracer.step("A") as a:
+        a.output_text = "a"
+    with tracer.step("B") as b:
+        b.output_text = "b"
+    with tracer.step("Writer", parent_ids=[a.step_id, b.step_id]):
+        pass
+    trace = tracer.finalize(query="q", final_answer="a")
+    assert trace.steps[2].parent_span_ids == [a.step_id, b.step_id]
+
+
+def test_tracers_do_not_share_parents() -> None:
+    outer, inner = TraceLensCapture(), TraceLensCapture()
+    with outer.step("Outer"), inner.step("Inner"):
+        pass
+    assert inner.finalize(query="q", final_answer="a").steps[0].parent_span_ids == []
+
+
+def test_failed_step_records_its_error() -> None:
+    tracer = TraceLensCapture()
+    with pytest.raises(RuntimeError), tracer.step("A"):
+        raise RuntimeError("boom")
+    trace = tracer.finalize(query="q", final_answer="a")
+    assert trace.steps[0].metadata["error"] == "RuntimeError: boom"

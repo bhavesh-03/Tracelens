@@ -2,10 +2,9 @@
 
 Design decisions:
 - connection pool via threading.local() — safe for multi-threaded Streamlit
-- All DDL is idempotent (CREATE IF NOT EXISTS + ADD COLUMN IF NOT EXISTS)
+- Ordered migrations upgrade databases created by older versions in place
 - Indexes on hot query paths (project_name, created_at, trace_id)
 - span_buffer table for the HTTP ingest API (spans arrive before finalize)
-- Schema version table for future migrations
 """
 
 from __future__ import annotations
@@ -24,10 +23,7 @@ from tracelens.schema import Diagnosis, Trace
 # DDL
 # ---------------------------------------------------------------------------
 
-_DDL = """
-PRAGMA journal_mode=WAL;
-PRAGMA foreign_keys=ON;
-
+_TABLES = """
 CREATE TABLE IF NOT EXISTS schema_version (
     version INTEGER PRIMARY KEY
 );
@@ -41,7 +37,9 @@ CREATE TABLE IF NOT EXISTS traces (
     expected_answer TEXT,
     created_at TEXT NOT NULL,
     tags_json TEXT,
-    metadata_json TEXT
+    metadata_json TEXT,
+    diagnosis_status TEXT,
+    diagnosis_error TEXT
 );
 
 CREATE TABLE IF NOT EXISTS steps (
@@ -62,7 +60,6 @@ CREATE TABLE IF NOT EXISTS steps (
     duration_ms REAL,
     metadata_json TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_steps_trace_step ON steps(trace_id, step_id);
 
 CREATE TABLE IF NOT EXISTS diagnoses (
     id INTEGER PRIMARY KEY,
@@ -72,13 +69,14 @@ CREATE TABLE IF NOT EXISTS diagnoses (
     root_cause_agent TEXT,
     attribution_score REAL,
     summary TEXT,
-    step_scores_json TEXT
+    step_scores_json TEXT,
+    usage_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS span_buffer (
     id INTEGER PRIMARY KEY,
     trace_id TEXT NOT NULL,
-    span_id TEXT NOT NULL UNIQUE,
+    span_id TEXT NOT NULL,
     parent_span_ids_json TEXT,
     project_name TEXT NOT NULL DEFAULT 'default',
     agent_name TEXT NOT NULL,
@@ -93,9 +91,14 @@ CREATE TABLE IF NOT EXISTS span_buffer (
     end_time_ms REAL,
     metadata_json TEXT,
     tags_json TEXT,
-    received_at TEXT NOT NULL
+    received_at TEXT NOT NULL,
+    UNIQUE (trace_id, span_id)
 );
+"""
 
+# Created after migrations, because older tables may lack the indexed columns.
+_INDEXES = """
+CREATE UNIQUE INDEX IF NOT EXISTS idx_steps_trace_step ON steps(trace_id, step_id);
 CREATE INDEX IF NOT EXISTS idx_traces_project   ON traces(project_name);
 CREATE INDEX IF NOT EXISTS idx_traces_created   ON traces(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_steps_trace      ON steps(trace_id);
@@ -103,7 +106,7 @@ CREATE INDEX IF NOT EXISTS idx_diagnoses_trace  ON diagnoses(trace_id);
 CREATE INDEX IF NOT EXISTS idx_buffer_trace     ON span_buffer(trace_id);
 """
 
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 3
 
 
 # ---------------------------------------------------------------------------
@@ -123,13 +126,15 @@ class _ConnectionPool:
         self._local = threading.local()
 
     def get(self) -> sqlite3.Connection:
-        if not hasattr(self._local, "conn") or self._local.conn is None:
+        conn = getattr(self._local, "conn", None)
+        if conn is None or _is_closed(conn):
             conn = sqlite3.connect(self._db_path, check_same_thread=False)
             conn.row_factory = sqlite3.Row
-            conn.executescript(_DDL)
-            _ensure_schema_version(conn)
+            conn.execute("PRAGMA journal_mode=WAL")
+            _migrate(conn)
+            conn.execute("PRAGMA foreign_keys=ON")
             self._local.conn = conn
-        return self._local.conn
+        return conn
 
     def close(self) -> None:
         if hasattr(self._local, "conn") and self._local.conn is not None:
@@ -143,22 +148,101 @@ _pool_lock = threading.Lock()
 
 
 def _get_pool(db_path: str | Path) -> _ConnectionPool:
-    key = str(Path(db_path).resolve())
+    key = ":memory:" if str(db_path) == ":memory:" else str(Path(db_path).resolve())
     with _pool_lock:
         if key not in _pools:
             _pools[key] = _ConnectionPool(key)
         return _pools[key]
 
 
-def _ensure_schema_version(conn: sqlite3.Connection) -> None:
-    """Insert the current schema version if not already set."""
-    row = conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
-    if row is None:
-        with conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_version (version) VALUES (?)",
-                (CURRENT_SCHEMA_VERSION,),
-            )
+def _is_closed(conn: sqlite3.Connection) -> bool:
+    try:
+        conn.execute("SELECT 1")
+    except sqlite3.ProgrammingError:
+        return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Migrations
+# ---------------------------------------------------------------------------
+
+def _run_script(conn: sqlite3.Connection, script: str) -> None:
+    """Run DDL inside the open transaction (``executescript`` would commit it)."""
+    for statement in script.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _add_missing_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    existing = _columns(conn, table)
+    for name, declaration in columns.items():
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+
+
+def _migrate_to_v2(conn: sqlite3.Connection) -> None:
+    """Multi-parent steps, and one row per (trace_id, step_id)."""
+    _add_missing_columns(
+        conn,
+        "traces",
+        {
+            "project_name": "TEXT NOT NULL DEFAULT 'default'",
+            "expected_answer": "TEXT",
+            "tags_json": "TEXT",
+            "metadata_json": "TEXT",
+        },
+    )
+    _add_missing_columns(conn, "steps", {"parent_span_ids_json": "TEXT"})
+    # Early versions inserted the steps again whenever a trace was re-saved.
+    conn.execute(
+        "DELETE FROM steps WHERE id NOT IN (SELECT MIN(id) FROM steps GROUP BY trace_id, step_id)"
+    )
+
+
+def _migrate_to_v3(conn: sqlite3.Connection) -> None:
+    """Per-trace span IDs, diagnosis status, and judge usage."""
+    _add_missing_columns(
+        conn, "traces", {"diagnosis_status": "TEXT", "diagnosis_error": "TEXT"}
+    )
+    _add_missing_columns(conn, "diagnoses", {"usage_json": "TEXT"})
+    # SQLite cannot drop a UNIQUE column constraint, so rebuild the table.
+    conn.execute("ALTER TABLE span_buffer RENAME TO span_buffer_old")
+    _run_script(conn, _TABLES)
+    shared = ", ".join(
+        sorted(_columns(conn, "span_buffer_old") & _columns(conn, "span_buffer"))
+    )
+    conn.execute(f"INSERT INTO span_buffer ({shared}) SELECT {shared} FROM span_buffer_old")
+    conn.execute("DROP TABLE span_buffer_old")
+
+
+_MIGRATIONS = {2: _migrate_to_v2, 3: _migrate_to_v3}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Create the schema, or upgrade an older one, in a single transaction."""
+    conn.execute("BEGIN IMMEDIATE")
+    with conn:
+        is_new = (
+            conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'traces'").fetchone() is None
+        )
+        _run_script(conn, _TABLES)
+        if not is_new:
+            # Version 2 was recorded without its changes always being applied,
+            # so every migration tolerates having been (partly) applied already.
+            recorded = conn.execute("SELECT MAX(version) AS v FROM schema_version").fetchone()["v"]
+            version = recorded if recorded and recorded >= 3 else 1
+            for target, migration in sorted(_MIGRATIONS.items()):
+                if target > version:
+                    migration(conn)
+        _run_script(conn, _INDEXES)
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_version (version) VALUES (?)", (CURRENT_SCHEMA_VERSION,)
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -211,13 +295,8 @@ def save_trace(
         trace_row_id = cursor.lastrowid
 
         for step in trace.steps:
-            # support both old single-parent and new multi-parent schemas
-            parent_ids = getattr(step, "parent_span_ids", None)
-            if parent_ids is None:
-                parent_ids = [step.parent_step_id] if step.parent_step_id else []
-
             conn.execute(
-                "INSERT OR IGNORE INTO steps "
+                "INSERT INTO steps "
                 "(trace_id, step_id, agent_name, step_type, parent_step_id, "
                 "parent_span_ids_json, input_text, output_text, tool_name, "
                 "tool_args_json, tool_output, model, timestamp_ms, duration_ms, "
@@ -228,7 +307,7 @@ def save_trace(
                     step.agent_name,
                     step.step_type,
                     step.parent_step_id,
-                    json.dumps(parent_ids),
+                    json.dumps(step.parent_span_ids),
                     step.io.input_text,
                     step.io.output_text,
                     step.io.tool_name,
@@ -267,7 +346,7 @@ def load_trace(conn: sqlite3.Connection, trace_id: str) -> dict:
     }
 
     step_rows = conn.execute(
-        "SELECT * FROM steps WHERE trace_id = ? ORDER BY timestamp_ms", (trace_id,)
+        "SELECT * FROM steps WHERE trace_id = ? ORDER BY timestamp_ms, id", (trace_id,)
     ).fetchall()
 
     steps = []
@@ -314,7 +393,8 @@ def save_diagnosis(conn: sqlite3.Connection, diagnosis: Diagnosis) -> int:
         cursor = conn.execute(
             "INSERT INTO diagnoses "
             "(trace_id, diagnosed_at, root_cause_step_id, root_cause_agent, "
-            "attribution_score, summary, step_scores_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "attribution_score, summary, step_scores_json, usage_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 diagnosis.trace_id,
                 diagnosis.diagnosed_at,
@@ -327,15 +407,42 @@ def save_diagnosis(conn: sqlite3.Connection, diagnosis: Diagnosis) -> int:
                 ),
                 diagnosis.summary,
                 json.dumps(diagnosis.to_dict()["steps"]),
+                json.dumps(diagnosis.usage),
             ),
         )
+        conn.execute(
+            "UPDATE traces SET diagnosis_status = 'complete', diagnosis_error = NULL "
+            "WHERE trace_id = ?",
+            (diagnosis.trace_id,),
+        )
     return cursor.lastrowid
+
+
+def set_diagnosis_status(
+    conn: sqlite3.Connection, trace_id: str, status: str, error: str | None = None
+) -> None:
+    """Record the state of a background diagnosis: queued, running, or failed."""
+    with conn:
+        conn.execute(
+            "UPDATE traces SET diagnosis_status = ?, diagnosis_error = ? WHERE trace_id = ?",
+            (status, error, trace_id),
+        )
+
+
+def fail_interrupted_diagnoses(conn: sqlite3.Connection) -> int:
+    """Mark diagnoses that a stopped server left queued or running as failed."""
+    with conn:
+        return conn.execute(
+            "UPDATE traces SET diagnosis_status = 'failed', "
+            "diagnosis_error = 'Interrupted by a server restart' "
+            "WHERE diagnosis_status IN ('queued', 'running')"
+        ).rowcount
 
 
 def load_diagnosis(conn: sqlite3.Connection, trace_id: str) -> dict | None:
     """Load the most recent diagnosis for a trace. Returns None if not diagnosed."""
     row = conn.execute(
-        "SELECT * FROM diagnoses WHERE trace_id = ? ORDER BY diagnosed_at DESC LIMIT 1",
+        "SELECT * FROM diagnoses WHERE trace_id = ? ORDER BY diagnosed_at DESC, id DESC LIMIT 1",
         (trace_id,),
     ).fetchone()
     if row is None:
@@ -343,16 +450,28 @@ def load_diagnosis(conn: sqlite3.Connection, trace_id: str) -> dict | None:
     return dict(row)
 
 
-def list_traces(conn: sqlite3.Connection, limit: int = 50) -> list[dict]:
-    """List traces most-recent-first with diagnosis summary joined in."""
+def list_traces(
+    conn: sqlite3.Connection,
+    limit: int = 50,
+    project: str | None = None,
+    offset: int = 0,
+) -> list[dict]:
+    """List traces most-recent-first with the latest diagnosis joined in.
+
+    ``diagnosed_at`` is None if a trace has not been diagnosed. A diagnosed
+    trace without a root cause has a ``diagnosed_at`` but no
+    ``attribution_score``.
+    """
     rows = conn.execute(
-        "SELECT t.*, d.root_cause_step_id, d.root_cause_agent, d.attribution_score "
+        "SELECT t.*, d.diagnosed_at, d.root_cause_step_id, d.root_cause_agent, "
+        "d.attribution_score "
         "FROM traces t LEFT JOIN diagnoses d ON d.id = ("
         "SELECT id FROM diagnoses WHERE trace_id = t.trace_id "
         "ORDER BY diagnosed_at DESC, id DESC LIMIT 1"
         ") "
-        "ORDER BY t.created_at DESC LIMIT ?",
-        (limit,),
+        "WHERE (? IS NULL OR t.project_name = ?) "
+        "ORDER BY t.created_at DESC, t.id DESC LIMIT ? OFFSET ?",
+        (project, project, limit, offset),
     ).fetchall()
     return [dict(r) for r in rows]
 
@@ -425,26 +544,20 @@ def load_buffered_spans(conn: sqlite3.Connection, trace_id: str) -> list[dict]:
     from destroying the only buffered copy of a trace.
     """
     rows = conn.execute(
-        "SELECT * FROM span_buffer WHERE trace_id = ? ORDER BY start_time_ms",
+        "SELECT * FROM span_buffer WHERE trace_id = ? ORDER BY start_time_ms, id",
         (trace_id,),
     ).fetchall()
     return [dict(r) for r in rows]
 
 
-def delete_buffered_spans(conn: sqlite3.Connection, span_ids: list[str]) -> int:
+def delete_buffered_spans(conn: sqlite3.Connection, trace_id: str, span_ids: list[str]) -> int:
     """Delete exactly the buffered spans that were successfully finalized."""
     if not span_ids:
         return 0
     with conn:
         placeholders = ", ".join("?" for _ in span_ids)
         cursor = conn.execute(
-            f"DELETE FROM span_buffer WHERE span_id IN ({placeholders})", span_ids
+            f"DELETE FROM span_buffer WHERE trace_id = ? AND span_id IN ({placeholders})",
+            [trace_id, *span_ids],
         )
     return cursor.rowcount
-
-
-def flush_span_buffer(conn: sqlite3.Connection, trace_id: str) -> list[dict]:
-    """Legacy read-and-delete helper. Prefer explicit load then delete APIs."""
-    spans = load_buffered_spans(conn, trace_id)
-    delete_buffered_spans(conn, [span["span_id"] for span in spans])
-    return spans

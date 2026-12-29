@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
+from html import escape
 from pathlib import Path
 
 import streamlit as st
@@ -52,11 +53,11 @@ except ImportError:
 st.markdown("""
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-    
+
     html, body, [class*="css"] {
         font-family: 'Inter', sans-serif !important;
     }
-    
+
     /* Sidebar styling */
     [data-testid="stSidebar"] {
         background: #111827;
@@ -64,13 +65,13 @@ st.markdown("""
     [data-testid="stSidebar"] * {
         color: #e5e7eb !important;
     }
-    
+
     /* Main content */
     .main .block-container {
         padding-top: 1.5rem;
         max-width: 1400px;
     }
-    
+
     /* Metric cards */
     [data-testid="stMetric"] {
         background: #1f2937;
@@ -78,7 +79,12 @@ st.markdown("""
         border-radius: 8px;
         padding: 1rem;
     }
-    
+    [data-testid="stMetricValue"], [data-testid="stMetricValue"] * {
+        font-size: 1.05rem;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
     /* Live indicator */
     .live-dot {
         display: inline-block;
@@ -93,20 +99,16 @@ st.markdown("""
         0%, 100% { opacity: 1; }
         50% { opacity: 0.3; }
     }
-    
+
     h1, h2, h3 { color: #f9fafb !important; }
 </style>
 """, unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------------
-# DB connection — cached at the resource level (connection reuse, not data reuse)
+# DB connection — connect() already reuses one connection per thread
 # ---------------------------------------------------------------------------
-@st.cache_resource
-def _get_connection():
-    cfg = load_config()
-    return cfg, connect(cfg.db_path)
-
-cfg, conn = _get_connection()
+cfg = load_config()
+conn = connect(cfg.db_path)
 
 # ---------------------------------------------------------------------------
 # SIDEBAR — Project filter + live trace list
@@ -114,7 +116,7 @@ cfg, conn = _get_connection()
 st.sidebar.markdown("""
 <div style="padding: 0.5rem 0 1rem 0;">
     <h2 style="margin: 0; font-size: 1.4rem; color: white;">🔬 TraceLens</h2>
-    <p style="margin: 0; font-size: 0.8rem; color: #9ca3af;">Multi-Agent Causal Diagnostics</p>
+    <p style="margin: 0; font-size: 0.8rem; color: #9ca3af;">Multi-Agent Claim Diagnostics</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -122,7 +124,7 @@ st.sidebar.markdown("""
 all_traces = list_traces(conn, limit=100)
 
 # Live indicator
-n_undiagnosed = sum(1 for t in all_traces if t.get("attribution_score") is None)
+n_undiagnosed = sum(1 for t in all_traces if t["diagnosed_at"] is None)
 st.sidebar.markdown(
     f'<span class="live-dot"></span> **Live** — {len(all_traces)} traces total'
     + (f", {n_undiagnosed} pending diagnosis" if n_undiagnosed else ""),
@@ -165,32 +167,36 @@ for t in filtered[:30]:  # show last 30
     root = t.get("root_cause_agent")
     tid = t["trace_id"]
 
-    if score is None:
+    if t.get("diagnosis_status") == "failed":
+        status_icon = "⚠️"
+        detail = "diagnosis failed"
+    elif t["diagnosed_at"] is None:
         status_icon = "⏳"
-        detail = "not diagnosed"
+        detail = t.get("diagnosis_status") or "not diagnosed"
     elif root:
         status_icon = "🔴"
         detail = f"{root} ({score:.2f})"
     else:
         status_icon = "🟢"
-        detail = f"healthy ({score:.2f})"
+        detail = "no finding"
 
-    short_id = tid[:14] + "..."
-    label = f"{status_icon} {short_id}\n   {detail}"
-    trace_options[label] = tid
+    trace_options[tid] = f"{status_icon} {tid[:20]}  \n{detail}"
 
-selected_label = st.sidebar.radio(
-    "Select trace:", list(trace_options.keys()), label_visibility="collapsed"
+# Keyed by trace ID, so the selection survives a status change on auto-refresh
+trace_id = st.sidebar.radio(
+    "Select trace:",
+    list(trace_options),
+    format_func=trace_options.__getitem__,
+    label_visibility="collapsed",
+    key="selected_trace",
 )
 
 # ---------------------------------------------------------------------------
 # MAIN CONTENT
 # ---------------------------------------------------------------------------
-if not selected_label:
+if not trace_id:
     st.info("Select a trace from the sidebar.")
     st.stop()
-
-trace_id = trace_options[selected_label]
 
 try:
     trace_dict = load_trace(conn, trace_id)
@@ -215,6 +221,7 @@ try:
                     downstream_impact=s["downstream_impact"],
                     novel_claims=claims,
                     total_claims=s.get("total_claims", len(claims)),
+                    failed_claims=s.get("failed_claims", 0),
                 ))
 
         root_cause = None
@@ -227,6 +234,7 @@ try:
             root_cause_step=root_cause,
             all_steps=all_steps,
             summary=diagnosis_dict.get("summary", ""),
+            usage=json.loads(diagnosis_dict.get("usage_json") or "{}"),
         )
 
 except Exception as e:
@@ -238,10 +246,11 @@ except Exception as e:
 # ---------------------------------------------------------------------------
 # Header
 # ---------------------------------------------------------------------------
+created_at = next(t["created_at"] for t in filtered if t["trace_id"] == trace_id)
 st.markdown(
     f"## Trace Explorer  "
     f"<span style='font-size:0.75rem; color:#9ca3af; font-weight:400;'>"
-    f"`{trace.trace_id}` · {trace.project_name} · {trace_dict.get('created_at', '')[:19]}"
+    f"`{escape(trace.trace_id)}` · {escape(trace.project_name)} · {created_at[:19]}"
     f"</span>",
     unsafe_allow_html=True,
 )
@@ -265,7 +274,7 @@ with col_left:
     if diagnosis:
         render_diagnosis_panel(diagnosis)
     else:
-        st.info("Run diagnosis to see the causal attribution analysis here.")
+        st.info("Run diagnosis to see the claim-origin analysis here.")
 
     st.divider()
     render_timeline(trace)

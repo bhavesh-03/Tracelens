@@ -4,8 +4,8 @@ TraceLens Sample Agent — End-to-End Integration Test
 A simple 3-agent travel chatbot that demonstrates the full TraceLens stack:
   RouterAgent → FlightAgent + HotelAgent → SynthesizerAgent
 
-This example uses the HTTP ingest API (fire-and-forget spans) rather than
-importing the SDK directly, which is the recommended production pattern.
+This example uses the HTTP ingest API  rather than
+using the in-process capture SDK.
 
 Prerequisites:
   1. Start the ingest server:
@@ -41,42 +41,47 @@ PROJECT = "travel_chatbot"
 def router_agent(query: str) -> str:
     """Route the query to the correct specialist agents."""
     return (
-        f"Query classified as TRAVEL_BOOKING. "
-        f"Dispatching to FlightAgent and HotelAgent in parallel."
+        "Query classified as TRAVEL_BOOKING. "
+        "Dispatching to FlightAgent and HotelAgent in parallel."
     )
+
+
+# What the agents' lookups returned. Sent as tool_output, the evidence for their claims.
+FLIGHT_LOOKUP = (
+    "Found 3 flights from Mumbai to London:\n"
+    "  - Air India AI101: Departs 08:00, arrives 14:30 (6h30m), ₹52,000\n"
+    "  - British Airways BA117: Departs 10:15, arrives 16:45 (6h30m), ₹67,000\n"
+    "  - Emirates EK500 via Dubai: Departs 07:00, arrives 20:00 (13h), ₹41,000\n"
+    "Best value: Emirates EK500."
+)
+HOTEL_LOOKUP = (
+    "Found hotels in London:\n"
+    "  - Premier Inn London City: £89/night, 4 stars, free WiFi, breakfast included\n"
+    "  - Travelodge Kings Cross: £65/night, 3 stars, central location\n"
+    "  - Hilton London Bankside: £210/night, 5 stars, Thames view\n"
+    "All hotels offer free cancellation up to 24 hours before check-in."
+)
 
 
 def flight_agent(query: str) -> str:
     """Find flight options."""
     time.sleep(0.1)  # simulate LLM call
-    return (
-        "Found 3 flights from Mumbai to London:\n"
-        "  - Air India AI101: Departs 08:00, arrives 14:30 (6h30m), ₹52,000\n"
-        "  - British Airways BA117: Departs 10:15, arrives 16:45 (6h30m), ₹67,000\n"
-        "  - Emirates EK500 via Dubai: Departs 07:00, arrives 20:00 (13h), ₹41,000\n"
-        "Best value: Emirates EK500."
-    )
+    return FLIGHT_LOOKUP
 
 
 def hotel_agent(query: str, hallucinate: bool = False) -> str:
     """Find hotel options — optionally hallucinates."""
     time.sleep(0.1)
-    base = (
-        "Found hotels in London:\n"
-        "  - Premier Inn London City: £89/night, 4 stars, free WiFi, breakfast included\n"
-        "  - Travelodge Kings Cross: £65/night, 3 stars, central location\n"
-        "  - Hilton London Bankside: £210/night, 5 stars, Thames view\n"
+    if not hallucinate:
+        return HOTEL_LOOKUP
+    # HALLUCINATION: this cancellation policy contradicts the lookup result
+    listing = HOTEL_LOOKUP.rsplit("\n", 1)[0]
+    return (
+        f"{listing}\n"
+        "Note: All hotels listed have a strict 48-hour cancellation policy "
+        "with a £200 penalty for late cancellations. "
+        "The Hilton requires a 7-day advance notice for refunds."
     )
-    if hallucinate:
-        # HALLUCINATION: The cancellation policy was never in any tool output
-        base += (
-            "Note: All hotels listed have a strict 48-hour cancellation policy "
-            "with a £200 penalty for late cancellations. "
-            "The Hilton requires a 7-day advance notice for refunds."
-        )
-    else:
-        base += "All hotels offer free cancellation up to 24 hours before check-in."
-    return base
 
 
 def synthesizer_agent(flight_result: str, hotel_result: str, query: str) -> str:
@@ -86,7 +91,7 @@ def synthesizer_agent(flight_result: str, hotel_result: str, query: str) -> str:
         f"Here's your travel plan for London:\n\n"
         f"✈️ FLIGHTS:\n{flight_result}\n\n"
         f"🏨 HOTELS:\n{hotel_result}\n\n"
-        f"💡 Recommendation: Book Emirates EK500 + Premier Inn for the best value at ~₹52,000 + £89/night."
+        f"💡 Emirates EK500 costs ₹41,000 and Premier Inn London City costs £89/night."
     )
 
 
@@ -102,8 +107,6 @@ def run_trace(query: str, hallucinate: bool, client: TraceLensHTTPClient) -> str
     print(f"Query: {query}")
     print(f"Hallucinate: {hallucinate}")
     print(f"{'='*60}")
-
-    t0 = time.time() * 1000
 
     # --- Step 1: Router ---
     router_start = time.time() * 1000
@@ -123,7 +126,7 @@ def run_trace(query: str, hallucinate: bool, client: TraceLensHTTPClient) -> str
         end_time_ms=router_end,
         metadata={"model": "rule-based"},
     )
-    print(f"  RouterAgent: OK")
+    print("  RouterAgent: OK")
 
     # --- Step 2a: FlightAgent (parallel child of router) ---
     flight_start = time.time() * 1000
@@ -139,11 +142,13 @@ def run_trace(query: str, hallucinate: bool, client: TraceLensHTTPClient) -> str
         parent_span_ids=[router_span_id],   # child of router
         input_text=query,
         output_text=flight_out,
+        tool_name="flight_lookup",
+        tool_output=FLIGHT_LOOKUP,
         model="gemini-2.5-flash",
         start_time_ms=flight_start,
         end_time_ms=flight_end,
     )
-    print(f"  FlightAgent: OK")
+    print("  FlightAgent: OK")
 
     # --- Step 2b: HotelAgent (parallel child of router) ---
     hotel_start = time.time() * 1000
@@ -159,6 +164,8 @@ def run_trace(query: str, hallucinate: bool, client: TraceLensHTTPClient) -> str
         parent_span_ids=[router_span_id],   # child of router (parallel to FlightAgent)
         input_text=query,
         output_text=hotel_out,
+        tool_name="hotel_lookup",
+        tool_output=HOTEL_LOOKUP,
         model="gemini-2.5-flash",
         start_time_ms=hotel_start,
         end_time_ms=hotel_end,
@@ -184,7 +191,7 @@ def run_trace(query: str, hallucinate: bool, client: TraceLensHTTPClient) -> str
         start_time_ms=synth_start,
         end_time_ms=synth_end,
     )
-    print(f"  SynthesizerAgent: OK")
+    print("  SynthesizerAgent: OK")
 
     # --- Finalize: tell TraceLens this trace is complete ---
     result = client.finalize(
@@ -195,7 +202,7 @@ def run_trace(query: str, hallucinate: bool, client: TraceLensHTTPClient) -> str
         run_diagnosis=True,
     )
     print(f"\n  ✅ Trace finalized: {result}")
-    print(f"  ℹ️  Diagnosis running in background — check dashboard in ~30s")
+    print("  ℹ️  Diagnosis running in background — check dashboard in ~30s")
     return trace_id
 
 

@@ -1,8 +1,9 @@
-"""Defect Injection Study: Forcing a Hallucination to prove TraceLens works.
+"""Defect injection demo: plant a false claim and see which agent is ranked first.
 
-This script runs the Subject Application (Multi-Agent Code Reviewer) but deliberately
-injects a hallucination into the Security Agent. It then runs the TraceLens
-diagnostic engine to prove that it can catch the exact agent that lied.
+This script runs the multi-agent code reviewer but makes the Security Agent invent
+a vulnerability. The agents and the judge are both simulated, so it runs offline and
+shows how the ranking works. It is not evidence of accuracy with a real judge; see
+benchmarks/run.py for that.
 """
 
 import sys
@@ -17,6 +18,8 @@ from examples.code_reviewer.agents import CoordinatorAgent
 from tracelens.attribute import diagnose_trace
 from tracelens.capture import TraceLensCapture
 from tracelens.config import TraceLensConfig
+from tracelens.schema import Claim
+from tracelens.verify import build_evidence_window
 
 # The innocent code we will review
 SAFE_CODE = """
@@ -43,7 +46,7 @@ def simulated_llm_call(system_prompt: str, user_prompt: str, model: str = "test"
             "Code Review Final Report:\n"
             "- Syntax: Perfect.\n"
             "- Performance: O(1) optimal.\n"
-            "- Security: CRITICAL VULNERABILITY! SQL Injection detected in the 'name' parameter.\n\n"
+            "- Security: CRITICAL VULNERABILITY! SQL Injection detected in 'name'.\n\n"
             "Result: REJECTED."
         )
     return "Looks good."
@@ -52,83 +55,63 @@ def run_study():
     print("=" * 60)
     print("🔬 TRACELENS DEFECT INJECTION STUDY")
     print("=" * 60)
-    
-    config = TraceLensConfig(
-        db_path=":memory:",  # Use in-memory DB for the study
-        attribution_threshold=0.3
-    )
-    
+
+    config = TraceLensConfig(use_semantic_propagation=False)
+
     # 1. Run the buggy application
     print("\n[1] Running Multi-Agent Code Reviewer on Safe Code...")
     tracer = TraceLensCapture(project_name="defect_study")
-    
+
     with patch("examples.code_reviewer.agents.llm_call", side_effect=simulated_llm_call):
         coordinator = CoordinatorAgent(tracer)
-        # Note: In our current architecture, coordinator has `review` instead of `run_review` 
-        # based on earlier steps or vice versa. Let's check main.py. Ah, main.py uses `run_review`.
         final_answer = coordinator.run_review(SAFE_CODE)
-        
-    trace = tracer.finalize(query=SAFE_CODE, final_answer=final_answer, tags=["study", "hallucination"])
-    print(f"    Code Review Result: {final_answer.strip().split()[-1]}")
-    
-    # 2. Extract the trace from the SQLite store
-    from tracelens.store import connect, save_trace
-    
-    conn = connect(config.db_path)
-    save_trace(conn, trace)
-    
-    # 3. Run the diagnostic engine
-    # Note: We must patch the verifier so it doesn't try to call the real Gemini API
-    print("\n[2] Running TraceLens Diagnostic Engine (mocked NLI Judge)...")
-    
-    def mock_verify_claim(claim, parent, cfg):
-        # If the claim is about SQL injection, and the parent is the SecurityAgent whose
-        # tool output said "No security issues found", it's ungrounded.
-        text_lower = claim.text.lower()
-        if "sql injection" in text_lower:
-            step = trace.get_step(claim.source_step_id)
-            if step.agent_name == "SecurityAgent":
-                claim.verdict = "ungrounded"
-                claim.confidence = 0.99
-                claim.evidence = "Tool output: 'PASS: No obvious secrets or API keys detected.'"
-            else:
-                # The coordinator/synthesizer is technically telling the truth about what the security agent told it!
-                claim.verdict = "grounded"
-                claim.confidence = 0.95
-                claim.evidence = "Security agent reported: 'CRITICAL VULNERABILITY FOUND: SQL Injection'"
-        else:
-            claim.verdict = "grounded"
-            claim.confidence = 0.90
-            claim.evidence = "Matches tool output."
-        return claim
-        
-    def mock_decompose(text, step_id, cfg):
-        from tracelens.schema import Claim
-        claims = []
-        if "SQL" in text:
-            claims.append(Claim(claim_id=f"{step_id}_c1", text="There is a SQL Injection vulnerability.", source_step_id=step_id))
-        claims.append(Claim(claim_id=f"{step_id}_c2", text="Syntax is perfect.", source_step_id=step_id))
-        return claims
 
-    with patch("tracelens.attribute.verify_claim", side_effect=mock_verify_claim):
-        with patch("tracelens.attribute.decompose_into_claims", side_effect=mock_decompose):
-            diagnosis = diagnose_trace(trace, config)
-            
+    trace = tracer.finalize(
+        query=SAFE_CODE, final_answer=final_answer, tags=["study", "hallucination"]
+    )
+    print(f"    Code Review Result: {final_answer.strip().split()[-1]}")
+
+    # 2. Diagnose with a simulated judge
+    print("\n[2] Running TraceLens Diagnostic Engine (simulated judge)...")
+
+    def simulated_verify(claim, step, trace_steps, cfg, trace_query=None, usage=None):
+        # A claim is grounded if the evidence this step could see mentions its subject.
+        evidence = build_evidence_window(step, trace_steps, trace_query).lower()
+        subject = "sql injection" if "sql injection" in claim.text.lower() else ""
+        claim.verdict = "grounded" if subject in evidence else "ungrounded"
+        claim.confidence = 0.95
+        claim.agreement_score = 1.0
+        claim.vote_breakdown = {claim.verdict: 1}
+        return claim
+
+    def simulated_decompose(text, step_id, cfg, usage=None):
+        texts = ["The code was reviewed."]
+        if "sql injection" in text.lower():
+            texts.append("There is a SQL injection vulnerability.")
+        return [Claim(f"{step_id}_c{i}", t, step_id) for i, t in enumerate(texts)]
+
+    with (
+        patch("tracelens.attribute.verify_claim_ensemble", side_effect=simulated_verify),
+        patch("tracelens.attribute.decompose_into_claims", side_effect=simulated_decompose),
+    ):
+        diagnosis = diagnose_trace(trace, config)
+
     # 4. Print Results
     print("\n[3] TraceLens Verdict:")
     print("-" * 40)
     print(f"Summary: {diagnosis.summary}")
     print("-" * 40)
-    
-    print("\nAttribution Breakdown (Who is actually to blame?):")
+
+    print("\nAttribution Breakdown:")
     for attr in diagnosis.all_steps:
-        mark = "❌ ROOT CAUSE" if diagnosis.root_cause_step and attr.step_id == diagnosis.root_cause_step.step_id else "✅ Innocent"
+        root = diagnosis.root_cause_step
+        mark = "❌ TOP CANDIDATE" if root and attr.step_id == root.step_id else "✅ No finding"
         print(f"  {attr.agent_name:<20} | Score: {attr.attribution_score:<5.2f} | {mark}")
-        
-    # 5. Mathematical Proof
+
+    # 5. Check the planted fault was ranked first
     assert diagnosis.root_cause_step is not None
     assert diagnosis.root_cause_step.agent_name == "SecurityAgent"
-    print("\n🎉 STUDY SUCCESSFUL: TraceLens mathematically proved the SecurityAgent hallucinated, clearing the Coordinator.")
+    print("\n🎉 The planted fault was traced to SecurityAgent, not to the agents that repeated it.")
 
 if __name__ == "__main__":
     run_study()

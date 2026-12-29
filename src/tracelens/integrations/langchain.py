@@ -35,11 +35,11 @@ class TraceLensCallbackHandler(BaseCallbackHandler):
         tool_args: dict[str, Any] | None = None,
     ) -> None:
         """Record the start of a run."""
-        # Convert run_id to string, and ensure it's a valid string. 
+        # Convert run_id to string, and ensure it's a valid string.
         # Using run_id directly as step_id guarantees the parent_step_id is known.
         step_id = str(run_id)
         self._step_ids[str(run_id)] = step_id
-        
+
         self._run_data[str(run_id)] = {
             "name": name,
             "step_type": step_type,
@@ -76,39 +76,87 @@ class TraceLensCallbackHandler(BaseCallbackHandler):
             timestamp_ms=data["start_ms"],
         )
 
+    @staticmethod
+    def _name(serialized: dict[str, Any] | None, kwargs: dict[str, Any], default: str) -> str:
+        # Recent LangChain versions pass ``serialized=None`` and send ``name`` separately.
+        return kwargs.get("name") or (serialized or {}).get("name") or default
+
     def on_chain_start(
-        self, serialized: dict[str, Any], inputs: dict[str, Any], *, run_id: Any, parent_run_id: Any | None = None, **kwargs: Any
+        self,
+        serialized: dict[str, Any] | None,
+        inputs: dict[str, Any],
+        *,
+        run_id: Any,
+        parent_run_id: Any | None = None,
+        **kwargs: Any,
     ) -> None:
-        name = serialized.get("name", "chain")
+        name = self._name(serialized, kwargs, "chain")
         self._start_run(run_id, name, "router", str(inputs), parent_run_id)
 
     def on_chain_end(self, outputs: dict[str, Any], *, run_id: Any, **kwargs: Any) -> None:
         self._end_run(run_id, str(outputs))
 
+    def on_chain_error(self, error: BaseException, *, run_id: Any, **kwargs: Any) -> None:
+        self._end_run(run_id, f"Error: {error}")
+
     def on_llm_start(
-        self, serialized: dict[str, Any], prompts: list[str], *, run_id: Any, parent_run_id: Any | None = None, **kwargs: Any
+        self,
+        serialized: dict[str, Any] | None,
+        prompts: list[str],
+        *,
+        run_id: Any,
+        parent_run_id: Any | None = None,
+        **kwargs: Any,
     ) -> None:
-        name = serialized.get("name", "llm")
-        model = kwargs.get("invocation_params", {}).get("model_name", None)
-        self._start_run(run_id, name, "llm_call", "\\n".join(prompts), parent_run_id, model=model)
+        # Chat models also arrive here: LangChain converts their messages to
+        # strings when a handler does not implement on_chat_model_start.
+        name = self._name(serialized, kwargs, "llm")
+        params = kwargs.get("invocation_params") or {}
+        model = params.get("model_name") or params.get("model")
+        self._start_run(run_id, name, "llm_call", "\n".join(prompts), parent_run_id, model=model)
 
     def on_llm_end(self, response: Any, *, run_id: Any, **kwargs: Any) -> None:
         output_text = ""
         if hasattr(response, "generations") and response.generations:
-            # Join generations if multiple
-            output_text = "\\n".join(
-                gen.text for gens in response.generations for gen in gens
-            )
+            output_text = "\n".join(gen.text for gens in response.generations for gen in gens)
         self._end_run(run_id, output_text)
 
+    def on_llm_error(self, error: BaseException, *, run_id: Any, **kwargs: Any) -> None:
+        self._end_run(run_id, f"Error: {error}")
+
     def on_tool_start(
-        self, serialized: dict[str, Any], input_str: str, *, run_id: Any, parent_run_id: Any | None = None, **kwargs: Any
+        self,
+        serialized: dict[str, Any] | None,
+        input_str: str,
+        *,
+        run_id: Any,
+        parent_run_id: Any | None = None,
+        **kwargs: Any,
     ) -> None:
-        name = serialized.get("name", "tool")
+        name = self._name(serialized, kwargs, "tool")
         self._start_run(run_id, name, "tool", input_str, parent_run_id, tool_name=name)
 
     def on_tool_end(self, output: Any, *, run_id: Any, **kwargs: Any) -> None:
         self._end_run(run_id, str(output))
 
     def on_tool_error(self, error: BaseException, *, run_id: Any, **kwargs: Any) -> None:
+        self._end_run(run_id, f"Error: {error}")
+
+    def on_retriever_start(
+        self,
+        serialized: dict[str, Any] | None,
+        query: str,
+        *,
+        run_id: Any,
+        parent_run_id: Any | None = None,
+        **kwargs: Any,
+    ) -> None:
+        name = self._name(serialized, kwargs, "retriever")
+        self._start_run(run_id, name, "tool", query, parent_run_id, tool_name=name)
+
+    def on_retriever_end(self, documents: Any, *, run_id: Any, **kwargs: Any) -> None:
+        text = "\n\n".join(str(getattr(doc, "page_content", doc)) for doc in documents)
+        self._end_run(run_id, text)
+
+    def on_retriever_error(self, error: BaseException, *, run_id: Any, **kwargs: Any) -> None:
         self._end_run(run_id, f"Error: {error}")

@@ -7,7 +7,7 @@ Run without an LLM to validate secure capture, redaction, and persistence:
 To also run claim verification and graph-aware ranking, configure a judge key
 and add --diagnose:
 
-    export GOOGLE_API_KEY="..."
+    export OPENAI_API_KEY="..."
     uv run python examples/checkout_incident_demo.py --diagnose
 """
 
@@ -55,7 +55,7 @@ def build_checkout_trace() -> Trace:
             "The checkout database is corrupted."
         ),
         parent_step_id=tool_id,
-        model="gemini-2.5-flash",
+        model="gpt-4o-mini",
     )
     tracer.add_step(
         agent_name="ResponseAgent",

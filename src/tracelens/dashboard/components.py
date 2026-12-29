@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-import os
-import tempfile
+from datetime import UTC, datetime
 
+import pandas as pd
+import plotly.express as px
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -22,14 +23,16 @@ def render_trace_summary(trace: Trace, diagnosis: Diagnosis | None) -> None:
     if diagnosis:
         if diagnosis.root_cause_step:
             score = diagnosis.root_cause_step.attribution_score
-            col3.metric("Status", "❌ Hallucination", delta=f"Score {score:.2f}", delta_color="inverse")
-            col4.metric("Root Cause", diagnosis.root_cause_step.agent_name)
+            col3.metric(
+                "Status", "❌ Flagged", delta=f"Score {score:.2f}", delta_color="inverse"
+            )
+            col4.metric("Top Candidate", diagnosis.root_cause_step.agent_name)
         else:
-            col3.metric("Status", "✅ Healthy")
-            col4.metric("Root Cause", "None")
+            col3.metric("Status", "✅ Clear")
+            col4.metric("Top Candidate", "None")
     else:
         col3.metric("Status", "⏳ Not Diagnosed")
-        col4.metric("Root Cause", "—")
+        col4.metric("Top Candidate", "—")
 
     with st.expander("📝 Query & Final Answer", expanded=True):
         c1, c2 = st.columns(2)
@@ -69,6 +72,7 @@ def render_dag(trace: Trace, diagnosis: Diagnosis | None) -> None:
             height="480px",
             width="100%",
             directed=True,
+            cdn_resources="in_line",
             bgcolor="#0e1117",
             font_color="#ffffff",
         )
@@ -131,30 +135,34 @@ def render_dag(trace: Trace, diagnosis: Diagnosis | None) -> None:
             if attr:
                 label += f"\nScore: {score:.3f}"
 
-            # Tooltip with full details
+            # Tooltip: vis.js shows string titles as plain text, so no HTML here
             tooltip_lines = [
-                f"<b>{step.agent_name}</b>",
+                step.agent_name,
                 f"Type: {step.step_type}",
                 f"Step ID: {step.step_id}",
             ]
             if attr:
                 tooltip_lines += [
                     f"Attribution Score: {score:.4f}",
-                    f"Novel Claim Ratio: {attr.novel_claim_ratio:.4f}",
+                    f"Unsupported Ratio: {attr.novel_claim_ratio:.4f}",
                     f"Propagation to Answer: {attr.downstream_impact:.4f}",
                     f"Novel Claims: {n_novel}",
                 ]
             if n_novel > 0 and attr:
                 first_claim = attr.novel_claims[0]
                 tooltip_lines.append(
-                    f'<br/><i>Sample hallucination:</i><br/>"{first_claim.text[:80]}..."'
+                    f'\nSample unsupported claim:\n"{first_claim.text[:80]}"'
                 )
-            tooltip = "<br/>".join(tooltip_lines)
+            tooltip = "\n".join(tooltip_lines)
 
             net.add_node(
                 sid,
                 label=label,
-                color={"background": bg, "border": border, "highlight": {"background": "#f0f0f0", "border": border}},
+                color={
+                    "background": bg,
+                    "border": border,
+                    "highlight": {"background": "#f0f0f0", "border": border},
+                },
                 title=tooltip,
                 margin=10,
             )
@@ -169,15 +177,7 @@ def render_dag(trace: Trace, diagnosis: Diagnosis | None) -> None:
             for pid in parent_ids:
                 net.add_edge(pid, step.step_id)
 
-        # Write to temp file and render inline
-        with tempfile.NamedTemporaryFile(
-            suffix=".html", delete=False, mode="w", encoding="utf-8"
-        ) as f:
-            tmppath = f.name
-            net.save_graph(tmppath)
-
-        html_content = open(tmppath, encoding="utf-8").read()
-        os.unlink(tmppath)
+        html_content = net.generate_html(notebook=False)
         components.html(html_content, height=500, scrolling=False)
 
     except Exception as e:
@@ -191,7 +191,7 @@ def render_dag(trace: Trace, diagnosis: Diagnosis | None) -> None:
             elif attr and score > 0.05:
                 st.warning(f"⚠️ **{step.agent_name}** — Suspicious (Score: {score:.3f})")
             elif diagnosis:
-                st.success(f"✅ **{step.agent_name}** — Innocent")
+                st.success(f"✅ **{step.agent_name}** — No finding")
             else:
                 st.info(f"🤖 **{step.agent_name}** ({step.step_type})")
 
@@ -200,16 +200,12 @@ def render_timeline(trace: Trace) -> None:
     """Renders a Gantt-style execution timeline showing parallel agent runs."""
     st.markdown("### ⏱️ Execution Timeline")
 
-    import plotly.express as px
-    import pandas as pd
-    from datetime import datetime, timezone
-
     data = []
     for step in trace.steps:
-        start_dt = datetime.fromtimestamp(step.timestamp_ms / 1000, tz=timezone.utc)
+        start_dt = datetime.fromtimestamp(step.timestamp_ms / 1000, tz=UTC)
         # Ensure a minimum visible bar width of 100ms for very fast steps
         duration_ms = max(step.duration_ms, 100)
-        end_dt = datetime.fromtimestamp((step.timestamp_ms + duration_ms) / 1000, tz=timezone.utc)
+        end_dt = datetime.fromtimestamp((step.timestamp_ms + duration_ms) / 1000, tz=UTC)
         data.append({
             "Agent": f"{step.agent_name} ({step.step_type})",
             "Start": start_dt,
@@ -244,26 +240,38 @@ def render_timeline(trace: Trace) -> None:
     )
     fig.update_xaxes(showgrid=True, gridcolor="#333333")
     fig.update_yaxes(autorange="reversed")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 def render_diagnosis_panel(diagnosis: Diagnosis) -> None:
-    """Renders the mathematical diagnosis panel with ensemble NLI details."""
-    st.markdown("### 🔬 Causal Attribution Analysis")
+    """Renders the diagnosis panel with ensemble NLI details."""
+    st.markdown("### 🔬 Claim-Origin Analysis")
 
     if not diagnosis.root_cause_step:
         st.success(
-            "✅ No hallucinations detected. All agent claims are grounded in their inputs."
+            "✅ No high-confidence unsupported claim was found to reach the final answer."
         )
+        if any(attr.failed_claims for attr in diagnosis.all_steps):
+            st.warning(diagnosis.summary)
     else:
         st.error(
-            f"**Root Cause Detected:** `{diagnosis.root_cause_step.agent_name}` "
+            f"**Top review candidate:** `{diagnosis.root_cause_step.agent_name}` "
             f"— Attribution Score: **{diagnosis.root_cause_step.attribution_score:.3f}**"
         )
         st.markdown(f"> {diagnosis.summary}")
 
+    if diagnosis.usage:
+        usage = diagnosis.usage
+        st.caption(
+            f"Judge: {usage['judge_model']} · {usage['ensemble_votes']} vote(s) per claim · "
+            f"{usage['calls']} calls · ~\\${usage['estimated_cost_usd']:.4f} · "
+            f"{usage['latency_s']}s"
+        )
+
     # Attribution breakdown table
-    with st.expander("📊 View Full Attribution Breakdown", expanded=bool(diagnosis.root_cause_step)):
+    with st.expander(
+        "📊 View Full Attribution Breakdown", expanded=bool(diagnosis.root_cause_step)
+    ):
         data = []
         for attr in diagnosis.all_steps:
             is_root = (
@@ -275,17 +283,17 @@ def render_diagnosis_panel(diagnosis: Diagnosis) -> None:
                 "Agent": attr.agent_name,
                 "Type": attr.step_type,
                 "Attribution Score": round(attr.attribution_score, 4),
-                "P(Hallucinated)": round(attr.novel_claim_ratio, 4),
-                "P(Propagated to Answer)": round(attr.downstream_impact, 4),
+                "Unsupported Ratio": round(attr.novel_claim_ratio, 4),
+                "Reached Answer": round(attr.downstream_impact, 4),
                 "Novel Claims": len(attr.novel_claims),
                 "Total Claims": attr.total_claims,
             }
             data.append(row)
-        st.dataframe(data, use_container_width=True, hide_index=True)
+        st.dataframe(data, width="stretch", hide_index=True)
 
     # Show hallucinated claims with ensemble NLI details
     if diagnosis.root_cause_step and diagnosis.root_cause_step.novel_claims:
-        st.markdown("#### 🚩 Hallucinated Claims (Identified by Ensemble NLI)")
+        st.markdown("#### 🚩 Unsupported Claims")
         for i, claim in enumerate(diagnosis.root_cause_step.novel_claims, 1):
             with st.expander(
                 f"Claim #{i}: \"{claim.text[:80]}{'...' if len(claim.text) > 80 else ''}\"",
@@ -295,7 +303,7 @@ def render_diagnosis_panel(diagnosis: Diagnosis) -> None:
                 with c1:
                     st.markdown("**Verdict**")
                     st.code(claim.verdict or "unknown", language="text")
-                    st.markdown("**Calibrated Confidence**")
+                    st.markdown("**Agreement-weighted Confidence**")
                     st.progress(claim.confidence)
                     st.caption(f"{claim.confidence:.1%}")
 
@@ -353,7 +361,7 @@ def render_step_details(trace: Trace) -> None:
     meta_cols = st.columns(3)
     meta_cols[0].metric("Duration", f"{step.duration_ms:.0f} ms")
     meta_cols[1].metric("Model", step.io.model or "—")
-    meta_cols[2].metric("Parent Step", step.parent_step_id or "Root")
+    meta_cols[2].metric("Parent Steps", ", ".join(step.parent_span_ids) or "Root")
 
     with st.expander("Raw Step JSON"):
         st.json(json.loads(step.model_dump_json()))

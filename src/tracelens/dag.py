@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import networkx as nx
 
-from tracelens.schema import Trace
+from tracelens.schema import Trace, TraceStep
+
+_CLOCK_TOLERANCE_MS = 0.01
 
 
 def build_dag(trace: Trace) -> nx.DiGraph:
@@ -52,6 +54,41 @@ def build_dag(trace: Trace) -> nx.DiGraph:
     if not nx.is_directed_acyclic_graph(g):
         raise ValueError("Trace contains a cycle — cannot build a DAG")
 
+    return g
+
+
+def is_nested_call(caller: TraceStep, callee: TraceStep) -> bool:
+    """True if ``callee`` ran entirely inside ``caller``'s execution window.
+
+    A parent link can mean two different things. In a pipeline the parent
+    finishes first and hands its output on. In a nested call the parent invokes
+    the child and *receives* the child's output. Recorded timing tells them
+    apart; steps without timing are treated as a pipeline.
+    """
+    if caller.duration_ms <= 0:
+        return False
+    caller_end = caller.timestamp_ms + caller.duration_ms
+    callee_end = callee.timestamp_ms + callee.duration_ms
+    return (
+        callee.timestamp_ms >= caller.timestamp_ms - _CLOCK_TOLERANCE_MS
+        and callee_end <= caller_end + _CLOCK_TOLERANCE_MS
+    )
+
+
+def build_flow_graph(trace: Trace) -> nx.DiGraph:
+    """Graph of where information can travel, including nested-call returns.
+
+    This is the execution DAG plus a child → parent edge for every nested call,
+    so it may contain cycles. Use it for reachability, not topological sorting.
+    """
+    g = build_dag(trace)
+    steps = {step.step_id: step for step in trace.steps}
+    returns = [
+        (callee, caller)
+        for caller, callee in g.edges
+        if is_nested_call(steps[caller], steps[callee])
+    ]
+    g.add_edges_from(returns)
     return g
 
 
