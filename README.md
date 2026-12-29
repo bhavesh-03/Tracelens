@@ -122,6 +122,59 @@ score        = severity × (0.5 + 0.5 × propagation)
 If the judge cannot be reached, the diagnosis fails with an error instead of naming
 a step. If only some claims could not be checked, the summary says how many.
 
+### Worked example
+
+A checkout fails, and three steps run:
+
+| Step | Output |
+|---|---|
+| `GatewayTool` | "The gateway timed out after 30 seconds. No charge was created." |
+| `PaymentsAgent` | "The gateway timed out. The database is corrupted. The server is in Mumbai." |
+| `Synthesizer` (final answer) | "Checkout failed because the database is corrupted." |
+
+**1. Split into claims.** A claim is one factual statement that can be checked on its
+own. `PaymentsAgent` made three.
+
+**2. Judge each claim.** An LLM judge compares the claim with what `PaymentsAgent` could
+see, and returns a label with its own confidence from 0 to 1:
+
+- `grounded`: the evidence supports the claim.
+- `ungrounded`: the evidence contradicts the claim or never mentions it.
+- `uncertain`: the claim is an opinion or a prediction, so evidence cannot settle it.
+
+**3. Combine three votes.** The same judge is asked three times, and at least two votes
+must match. If all three differ, the claim is `uncertain` and nobody is blamed for it.
+
+```text
+confidence = average confidence of all votes × share of votes that agree
+```
+
+| Claim | Votes | Confidence | Result |
+|---|---|---|---|
+| The gateway timed out | 3 grounded (0.95, 0.95, 0.95) | 0.95 × 3/3 = 0.95 | `grounded` |
+| The database is corrupted | 3 ungrounded (0.95, 0.90, 0.85) | 0.90 × 3/3 = **0.90** | `ungrounded` |
+| The server is in Mumbai | 2 ungrounded, 1 grounded (0.90 each) | 0.90 × 2/3 = **0.60** | `ungrounded` |
+
+A claim counts as unsupported when it is `ungrounded` with confidence above 0.5, so
+`PaymentsAgent` has two.
+
+**4. Score the step.**
+
+```text
+severity     = highest unsupported confidence = max(0.90, 0.60)  = 0.90
+propagation  = 1 of 2 unsupported claims reached the answer      = 0.50
+score        = 0.90 × (0.5 + 0.5 × 0.50)                         = 0.675
+```
+
+The score is above the 0.5 threshold and is the highest in the trace, so
+`PaymentsAgent` is reported. `Synthesizer` is not: it was told the database was
+corrupted, so its claim is supported by the evidence it had.
+
+**What the numbers mean:** TraceLens checks whether a claim was supported by the
+recorded evidence, not whether it is true. Severity is the strength of the evidence
+against a step, not business impact. The voting formula and the 0.5 weights are simple
+design choices and have not been statistically calibrated.
+
 ## Benchmark
 
 [`benchmarks/`](benchmarks/) holds 48 labelled traces: six domains, three pipeline
