@@ -11,7 +11,7 @@ def test_empty_text_returns_empty_list() -> None:
     claims = decompose_into_claims("   ", "step_1", config)
     assert claims == []
 
-@patch("tracelens.claims.litellm.completion")
+@patch("tracelens.judge.litellm.completion")
 def test_decompose_valid_json(mock_completion: MagicMock) -> None:
     # Setup mock response
     mock_response = MagicMock()
@@ -26,12 +26,12 @@ def test_decompose_valid_json(mock_completion: MagicMock) -> None:
     assert claims[0].claim_id == "step_001_claim_000"
     assert claims[0].text == "fact 1"
     assert claims[0].source_step_id == "step_001"
-    
+
     assert claims[1].claim_id == "step_001_claim_001"
     assert claims[1].text == "fact 2"
     assert claims[1].source_step_id == "step_001"
 
-@patch("tracelens.claims.litellm.completion")
+@patch("tracelens.judge.litellm.completion")
 def test_decompose_with_markdown_blocks(mock_completion: MagicMock) -> None:
     # Setup mock response with markdown JSON block (which LLMs sometimes do)
     mock_response = MagicMock()
@@ -45,7 +45,7 @@ def test_decompose_with_markdown_blocks(mock_completion: MagicMock) -> None:
     assert len(claims) == 1
     assert claims[0].text == "fact 1"
 
-@patch("tracelens.claims.litellm.completion")
+@patch("tracelens.judge.litellm.completion")
 def test_decompose_max_claims_limit(mock_completion: MagicMock) -> None:
     mock_response = MagicMock()
     mock_response.choices = [MagicMock()]
@@ -60,7 +60,7 @@ def test_decompose_max_claims_limit(mock_completion: MagicMock) -> None:
     assert len(claims) == 3
     assert claims[-1].text == "3"
 
-@patch("tracelens.claims.litellm.completion")
+@patch("tracelens.judge.litellm.completion")
 def test_decompose_fallback_on_error(mock_completion: MagicMock) -> None:
     # Force an exception
     mock_completion.side_effect = Exception("API offline")

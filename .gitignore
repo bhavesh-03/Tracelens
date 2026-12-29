@@ -28,9 +28,6 @@ DOCUMENTATION.md
 tracelens.db
 *.db
 
-# But keep the baseline DB committed
-!baselines/tracelens.db
-
 # OS
 .DS_Store
 Thumbs.db
@@ -42,3 +39,9 @@ Thumbs.db
 .ruff_cache/
 *.db-shm
 *.db-wal
+
+# Browser assets that pyvis writes to the working directory
+/lib/
+
+# Editor workspaces
+*.code-workspace

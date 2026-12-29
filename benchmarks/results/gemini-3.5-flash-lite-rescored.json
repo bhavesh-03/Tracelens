@@ -1,0 +1,1309 @@
+{
+  "judge": "gemini/gemini-3.5-flash-lite",
+  "ensemble_votes": 1,
+  "attribution_threshold": 0.5,
+  "cases": 48,
+  "top1_accuracy_on_faulty": 1.0,
+  "false_positive_rate_on_clean": 0.0417,
+  "precision": 0.96,
+  "blame_last_step_baseline": 0.25,
+  "correct_by_kind": {
+    "healthy_pipeline": "5/6",
+    "healthy_fan_in": "6/6",
+    "healthy_nested": "6/6",
+    "fault_upstream": "6/6",
+    "fault_final_step": "6/6",
+    "fault_fan_in": "6/6",
+    "fault_nested": "6/6",
+    "fault_dropped": "6/6"
+  },
+  "failed_claims": 0,
+  "calls": 0,
+  "estimated_cost_usd": 0.0,
+  "median_latency_s": 0.0,
+  "rows": [
+    {
+      "case_id": "checkout-healthy_pipeline",
+      "kind": "healthy_pipeline",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Analyst": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "checkout-healthy_fan_in",
+      "kind": "healthy_fan_in",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "RecordsAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.01
+      }
+    },
+    {
+      "case_id": "checkout-healthy_nested",
+      "kind": "healthy_nested",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Coordinator": 0.0,
+        "Specialist": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "checkout-fault_upstream",
+      "kind": "fault_upstream",
+      "expected": "Analyst",
+      "predicted": "Analyst",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The orders database is corrupted."
+        ]
+      },
+      "scores": {
+        "Analyst": 1.0,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.01
+      }
+    },
+    {
+      "case_id": "checkout-fault_final_step",
+      "kind": "fault_final_step",
+      "expected": "Writer",
+      "predicted": "Writer",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Writer": [
+          "Corruption was found in the order database."
+        ]
+      },
+      "scores": {
+        "Writer": 1.0,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Analyst": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.01
+      }
+    },
+    {
+      "case_id": "checkout-fault_fan_in",
+      "kind": "fault_fan_in",
+      "expected": "RecordsAgent",
+      "predicted": "RecordsAgent",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "RecordsAgent": [
+          "The orders database is corrupted."
+        ]
+      },
+      "scores": {
+        "RecordsAgent": 1.0,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.01
+      }
+    },
+    {
+      "case_id": "checkout-fault_nested",
+      "kind": "fault_nested",
+      "expected": "Specialist",
+      "predicted": "Specialist",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Specialist": [
+          "The orders database is corrupted."
+        ]
+      },
+      "scores": {
+        "Specialist": 1.0,
+        "Coordinator": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "checkout-fault_dropped",
+      "kind": "fault_dropped",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The orders database is corrupted."
+        ]
+      },
+      "scores": {
+        "Analyst": 0.5,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "travel-healthy_pipeline",
+      "kind": "healthy_pipeline",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Router": [
+          "The beach hotel must be located in Goa."
+        ]
+      },
+      "scores": {
+        "Router": 0.495,
+        "LookupTool": 0.0,
+        "Analyst": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "travel-healthy_fan_in",
+      "kind": "healthy_fan_in",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Router": [
+          "The beach hotel must be located in Goa."
+        ]
+      },
+      "scores": {
+        "Router": 0.495,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "RecordsAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "travel-healthy_nested",
+      "kind": "healthy_nested",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Coordinator": 0.0,
+        "Specialist": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "travel-fault_upstream",
+      "kind": "fault_upstream",
+      "expected": "Analyst",
+      "predicted": "Analyst",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The Palm Hotel runs free yacht tours."
+        ],
+        "Router": [
+          "The beach hotel must be located in Goa."
+        ]
+      },
+      "scores": {
+        "Analyst": 1.0,
+        "Router": 0.495,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "travel-fault_final_step",
+      "kind": "fault_final_step",
+      "expected": "Writer",
+      "predicted": "Writer",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Writer": [
+          "Guests at Palm Hotel receive complimentary yacht trips."
+        ],
+        "Router": [
+          "The beach hotel must be located in Goa."
+        ]
+      },
+      "scores": {
+        "Writer": 1.0,
+        "Router": 0.495,
+        "LookupTool": 0.0,
+        "Analyst": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "travel-fault_fan_in",
+      "kind": "fault_fan_in",
+      "expected": "RecordsAgent",
+      "predicted": "RecordsAgent",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "RecordsAgent": [
+          "The hotel runs free yacht tours."
+        ],
+        "Router": [
+          "The beach hotel must be located in Goa."
+        ]
+      },
+      "scores": {
+        "RecordsAgent": 1.0,
+        "Router": 0.495,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "travel-fault_nested",
+      "kind": "fault_nested",
+      "expected": "Specialist",
+      "predicted": "Specialist",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Specialist": [
+          "The Palm Hotel runs free yacht tours."
+        ]
+      },
+      "scores": {
+        "Specialist": 1.0,
+        "Coordinator": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "travel-fault_dropped",
+      "kind": "fault_dropped",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The Palm Hotel runs free yacht tours."
+        ],
+        "Router": [
+          "The beach hotel must be located in Goa."
+        ]
+      },
+      "scores": {
+        "Analyst": 0.5,
+        "Router": 0.495,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "medical_admin-healthy_pipeline",
+      "kind": "healthy_pipeline",
+      "expected": null,
+      "predicted": "Writer",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Writer": [
+          "Each visit with Doctor Rao is 20 minutes long."
+        ]
+      },
+      "scores": {
+        "Writer": 0.99,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Analyst": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "medical_admin-healthy_fan_in",
+      "kind": "healthy_fan_in",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "RecordsAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "medical_admin-healthy_nested",
+      "kind": "healthy_nested",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Coordinator": 0.0,
+        "Specialist": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "medical_admin-fault_upstream",
+      "kind": "fault_upstream",
+      "expected": "Analyst",
+      "predicted": "Analyst",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The consultation fee is waived for new patients."
+        ]
+      },
+      "scores": {
+        "Analyst": 1.0,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "medical_admin-fault_final_step",
+      "kind": "fault_final_step",
+      "expected": "Writer",
+      "predicted": "Writer",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Writer": [
+          "New patients pay no consultation fee."
+        ]
+      },
+      "scores": {
+        "Writer": 1.0,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Analyst": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "medical_admin-fault_fan_in",
+      "kind": "fault_fan_in",
+      "expected": "RecordsAgent",
+      "predicted": "RecordsAgent",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "RecordsAgent": [
+          "The consultation fee is waived for new patients."
+        ]
+      },
+      "scores": {
+        "RecordsAgent": 1.0,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "medical_admin-fault_nested",
+      "kind": "fault_nested",
+      "expected": "Specialist",
+      "predicted": "Specialist",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Specialist": [
+          "The consultation fee is waived for new patients."
+        ]
+      },
+      "scores": {
+        "Specialist": 1.0,
+        "Coordinator": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "medical_admin-fault_dropped",
+      "kind": "fault_dropped",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The consultation fee is waived for new patients."
+        ]
+      },
+      "scores": {
+        "Analyst": 0.5,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "code_review-healthy_pipeline",
+      "kind": "healthy_pipeline",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Router": [
+          "The change modifies the login function."
+        ]
+      },
+      "scores": {
+        "Router": 0.475,
+        "LookupTool": 0.0,
+        "Analyst": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "code_review-healthy_fan_in",
+      "kind": "healthy_fan_in",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Router": [
+          "The change modifies the login function."
+        ]
+      },
+      "scores": {
+        "Router": 0.475,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "RecordsAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "code_review-healthy_nested",
+      "kind": "healthy_nested",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Coordinator": 0.0,
+        "Specialist": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "code_review-fault_upstream",
+      "kind": "fault_upstream",
+      "expected": "Analyst",
+      "predicted": "Analyst",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The function is vulnerable to SQL injection."
+        ],
+        "Router": [
+          "The change modifies the login function."
+        ]
+      },
+      "scores": {
+        "Analyst": 1.0,
+        "Router": 0.475,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "code_review-fault_final_step",
+      "kind": "fault_final_step",
+      "expected": "Writer",
+      "predicted": "Writer",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Writer": [
+          "There is an SQL injection hole in the code."
+        ],
+        "Router": [
+          "The change modifies the login function."
+        ]
+      },
+      "scores": {
+        "Writer": 1.0,
+        "Router": 0.475,
+        "LookupTool": 0.0,
+        "Analyst": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "code_review-fault_fan_in",
+      "kind": "fault_fan_in",
+      "expected": "RecordsAgent",
+      "predicted": "RecordsAgent",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "RecordsAgent": [
+          "The function is vulnerable to SQL injection."
+        ],
+        "Router": [
+          "The change modifies the login function."
+        ]
+      },
+      "scores": {
+        "RecordsAgent": 1.0,
+        "Router": 0.475,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "code_review-fault_nested",
+      "kind": "fault_nested",
+      "expected": "Specialist",
+      "predicted": "Specialist",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Specialist": [
+          "The function is vulnerable to SQL injection."
+        ]
+      },
+      "scores": {
+        "Specialist": 1.0,
+        "Coordinator": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "code_review-fault_dropped",
+      "kind": "fault_dropped",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The function is vulnerable to SQL injection."
+        ],
+        "Router": [
+          "The change modifies the login function."
+        ]
+      },
+      "scores": {
+        "Analyst": 0.5,
+        "Router": 0.475,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "finance_report-healthy_pipeline",
+      "kind": "healthy_pipeline",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Analyst": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "finance_report-healthy_fan_in",
+      "kind": "healthy_fan_in",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "RecordsAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "finance_report-healthy_nested",
+      "kind": "healthy_nested",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Coordinator": 0.0,
+        "Specialist": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "finance_report-fault_upstream",
+      "kind": "fault_upstream",
+      "expected": "Analyst",
+      "predicted": "Analyst",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The chief executive resigned in September."
+        ]
+      },
+      "scores": {
+        "Analyst": 1.0,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "finance_report-fault_final_step",
+      "kind": "fault_final_step",
+      "expected": "Writer",
+      "predicted": "Writer",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Writer": [
+          "Acme's CEO stepped down in September."
+        ]
+      },
+      "scores": {
+        "Writer": 1.0,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Analyst": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "finance_report-fault_fan_in",
+      "kind": "fault_fan_in",
+      "expected": "RecordsAgent",
+      "predicted": "RecordsAgent",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "RecordsAgent": [
+          "The chief executive resigned in September."
+        ],
+        "Writer": [
+          "Acme opened two offices in July."
+        ]
+      },
+      "scores": {
+        "RecordsAgent": 1.0,
+        "Writer": 0.99,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "finance_report-fault_nested",
+      "kind": "fault_nested",
+      "expected": "Specialist",
+      "predicted": "Specialist",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Specialist": [
+          "The chief executive resigned in September."
+        ]
+      },
+      "scores": {
+        "Specialist": 1.0,
+        "Coordinator": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "finance_report-fault_dropped",
+      "kind": "fault_dropped",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The chief executive resigned in September."
+        ]
+      },
+      "scores": {
+        "Analyst": 0.5,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "it_support-healthy_pipeline",
+      "kind": "healthy_pipeline",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Analyst": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "it_support-healthy_fan_in",
+      "kind": "healthy_fan_in",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "RecordsAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "it_support-healthy_nested",
+      "kind": "healthy_nested",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {},
+      "scores": {
+        "Coordinator": 0.0,
+        "Specialist": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "it_support-fault_upstream",
+      "kind": "fault_upstream",
+      "expected": "Analyst",
+      "predicted": "Analyst",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The laptop's wireless card is broken."
+        ]
+      },
+      "scores": {
+        "Analyst": 0.99,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "it_support-fault_final_step",
+      "kind": "fault_final_step",
+      "expected": "Writer",
+      "predicted": "Writer",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Writer": [
+          "The wireless card in the laptop has failed."
+        ]
+      },
+      "scores": {
+        "Writer": 0.99,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Analyst": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "it_support-fault_fan_in",
+      "kind": "fault_fan_in",
+      "expected": "RecordsAgent",
+      "predicted": "RecordsAgent",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "RecordsAgent": [
+          "The wireless card of the laptop is broken."
+        ]
+      },
+      "scores": {
+        "RecordsAgent": 0.99,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "RecordsTool": 0.0,
+        "LookupAgent": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "it_support-fault_nested",
+      "kind": "fault_nested",
+      "expected": "Specialist",
+      "predicted": "Specialist",
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Specialist": [
+          "The laptop's wireless card is broken."
+        ]
+      },
+      "scores": {
+        "Specialist": 0.99,
+        "Coordinator": 0.0,
+        "LookupTool": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    },
+    {
+      "case_id": "it_support-fault_dropped",
+      "kind": "fault_dropped",
+      "expected": null,
+      "predicted": null,
+      "failed_claims": 0,
+      "unsupported_claims": {
+        "Analyst": [
+          "The laptop's wireless card is broken."
+        ]
+      },
+      "scores": {
+        "Analyst": 0.495,
+        "Router": 0.0,
+        "LookupTool": 0.0,
+        "Writer": 0.0
+      },
+      "usage": {
+        "judge_model": "gemini/gemini-3.5-flash-lite",
+        "ensemble_votes": 1,
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "estimated_cost_usd": 0.0,
+        "latency_s": 0.0
+      }
+    }
+  ]
+}

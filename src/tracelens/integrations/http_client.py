@@ -9,7 +9,7 @@ Usage:
     from tracelens.integrations.http_client import TraceLensHTTPClient
 
     client = TraceLensHTTPClient(endpoint="http://localhost:4318")
-    
+
     client.push_span(
         trace_id="trace_abc",
         span_id="span_001",
@@ -18,7 +18,7 @@ Usage:
         input_text=user_query,
         output_text=routing_decision,
     )
-    
+
     client.finalize(
         trace_id="trace_abc",
         query=user_query,

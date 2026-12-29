@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-import json
 import logging
+import os
 from pathlib import Path
 
 import typer
 
 app = typer.Typer(
     name="tracelens",
-    help="Automated causal root-cause diagnostics for multi-agent AI systems.",
+    help="Find where unsupported claims enter a multi-agent AI workflow.",
     no_args_is_help=True,
 )
 
@@ -18,6 +18,14 @@ app = typer.Typer(
 def _setup_logging(verbose: bool) -> None:
     level = logging.DEBUG if verbose else logging.WARNING
     logging.basicConfig(format="%(levelname)s %(name)s: %(message)s", level=level)
+
+
+def _env_with_config(config: Path | None) -> dict[str, str]:
+    """Environment that makes a child process load the same config file."""
+    env = dict(os.environ)
+    if config is not None:
+        env["TRACELENS_CONFIG"] = str(config.resolve())
+    return env
 
 
 @app.command()
@@ -38,8 +46,11 @@ def ingest(
         typer.echo(f"Error: file {trace_file} not found", err=True)
         raise typer.Exit(1) from None
 
-    raw = json.loads(trace_file.read_text(encoding="utf-8"))
-    trace = Trace(**raw)
+    try:
+        trace = Trace.model_validate_json(trace_file.read_text(encoding="utf-8"))
+    except ValueError as e:
+        typer.echo(f"Error: invalid trace file: {e}", err=True)
+        raise typer.Exit(1) from None
     conn = connect(cfg.db_path)
     try:
         save_trace(conn, trace, cfg)
@@ -54,7 +65,7 @@ def diagnose(
     config: Path = typer.Option(None, "--config", "-c", help="Path to tracelens.toml"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
-    """Run causal attribution on a stored trace and identify the root cause."""
+    """Verify a stored trace's claims and rank the likely origin of unsupported ones."""
     _setup_logging(verbose)
     from tracelens.attribute import diagnose_trace
     from tracelens.config import load_config
@@ -63,22 +74,22 @@ def diagnose(
 
     cfg = load_config(config)
     conn = connect(cfg.db_path)
-    
+
     try:
         typer.echo(f"Loading trace {trace_id!r} from database '{cfg.db_path}'...")
         trace_dict = load_trace(conn, trace_id)
         trace = Trace.model_validate(trace_dict)
-        
+
         typer.echo(f"Diagnosing trace {trace_id!r} (this requires LLM calls)...")
         diagnosis = diagnose_trace(trace, cfg)
-        
+
         save_diagnosis(conn, diagnosis)
-        
+
         typer.echo(f"\n{'=' * 60}")
         typer.echo("DIAGNOSIS COMPLETE")
         typer.echo(f"{'=' * 60}")
         typer.echo(f"\nSummary:\n  {diagnosis.summary}\n")
-        
+
         if diagnosis.root_cause_step:
             typer.echo("Step Breakdown:")
             for attr in diagnosis.all_steps:
@@ -88,18 +99,24 @@ def diagnose(
                     f"| Novel Claims: {len(attr.novel_claims)} "
                     f"| Impact: {attr.downstream_impact:.2f}"
                 )
-                
+
                 # Print the actual hallucinated claims for the root cause
                 if attr.step_id == diagnosis.root_cause_step.step_id and attr.novel_claims:
-                    typer.echo("\n    Hallucinated Claims Identified:")
+                    typer.echo("\n    Unsupported Claims:")
                     for c in attr.novel_claims:
                         typer.echo(f"      - {c.text}")
                         typer.echo(f"        (Confidence: {c.confidence:.2f})")
-        
+
+        usage = diagnosis.usage
+        typer.echo(
+            f"\nJudge: {usage['judge_model']} | {usage['calls']} calls | "
+            f"{usage['prompt_tokens'] + usage['completion_tokens']} tokens | "
+            f"~${usage['estimated_cost_usd']:.4f} | {usage['latency_s']}s"
+        )
         typer.echo(
             f"\nDiagnosis saved. Run 'tracelens report --trace-id {trace_id}' to view later."
         )
-        
+
     except ValueError as e:
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(1) from None
@@ -133,9 +150,13 @@ def report(
                 raise typer.Exit(1) from None
             typer.echo(f"\n{'=' * 60}")
             typer.echo(f"Trace: {trace_id}")
-            typer.echo(
-                f"Root Cause: {diag['root_cause_agent']} (step {diag['root_cause_step_id']})"
-            )
+            if diag["root_cause_step_id"]:
+                typer.echo(
+                    f"Root Cause Candidate: {diag['root_cause_agent']} "
+                    f"(step {diag['root_cause_step_id']})"
+                )
+            else:
+                typer.echo("Root Cause Candidate: none")
             score = diag['attribution_score']
             score_str = f"{score:.2f}" if score is not None else "N/A"
             typer.echo(f"Attribution Score: {score_str}")
@@ -152,11 +173,12 @@ def report(
             )
             typer.echo("-" * 90)
             for t in traces:
-                root_agent = t.get("root_cause_agent") or "—"
+                undiagnosed = "—" if t["diagnosed_at"] is None else "none found"
+                root_agent = t.get("root_cause_agent") or undiagnosed
                 score = t.get("attribution_score")
                 score_str = f"{score:.2f}" if score is not None else "—"
                 project_name = t.get("project_name", "default")
-                
+
                 trace_id_disp = (
                     (t['trace_id'][:22] + "...") if len(t['trace_id']) > 25 else t['trace_id']
                 )
@@ -166,7 +188,7 @@ def report(
                 root_disp = (
                     (root_agent[:17] + "...") if len(root_agent) > 20 else root_agent
                 )
-                
+
                 typer.echo(
                     f"{trace_id_disp:<25} {proj_disp:<15} {root_disp:<20} {score_str:<8} "
                     f"{t['created_at'][:19]}"
@@ -191,8 +213,10 @@ def dashboard(
 
     typer.echo(f"Launching dashboard at {dashboard_path}...")
     subprocess.run(
-        [sys.executable, "-m", "streamlit", "run", str(dashboard_path)],
+        # The dashboard's colours are designed for the dark theme
+        [sys.executable, "-m", "streamlit", "run", str(dashboard_path), "--theme.base", "dark"],
         check=False,
+        env=_env_with_config(config),
     )
 
 
@@ -227,6 +251,8 @@ def serve(
     typer.echo("  POST /v1/traces/{id}/finalize — finalize + diagnose")
     typer.echo("  GET  /docs                  — interactive API docs")
     typer.echo()
+    # uvicorn imports the app itself, so hand the config path over via the environment.
+    os.environ.update(_env_with_config(config))
     uvicorn.run(
         "tracelens.server:app",
         host=host,

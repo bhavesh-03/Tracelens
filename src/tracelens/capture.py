@@ -24,11 +24,13 @@ Usage:
 
 from __future__ import annotations
 
-import asyncio
+import contextlib
 import functools
+import inspect
+import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -38,8 +40,9 @@ from tracelens.schema import StepIO, Trace, TraceStep
 # Context variable tracks the current parent step ID during nested execution.
 # This is how the SDK knows which step invoked the current step — it reads the
 # parent from the context when a new step starts, then sets itself as the
-# parent for any steps it invokes.
-_current_parent: ContextVar[str | None] = ContextVar("_current_parent", default=None)
+# parent for any steps it invokes. The owning trace ID is stored alongside so
+# that interleaved tracers never pick up each other's steps as parents.
+_current_parent: ContextVar[tuple[str, str] | None] = ContextVar("_current_parent", default=None)
 
 
 @dataclass
@@ -49,7 +52,7 @@ class _RawStep:
     step_id: str
     agent_name: str
     step_type: str
-    parent_step_id: str | None
+    parent_ids: list[str]
     input_text: str
     output_text: str
     model: str | None
@@ -74,9 +77,14 @@ class TraceLensCapture:
         self.project_name = project_name
         self._steps: list[_RawStep] = []
         self._step_counter = 0
+        self._counter_lock = threading.Lock()
         self._finalized = False
 
-    import contextlib
+    def _next_step_id(self) -> str:
+        with self._counter_lock:
+            step_id = f"step_{self._step_counter:03d}"
+            self._step_counter += 1
+        return step_id
 
     @contextlib.contextmanager
     def step(
@@ -90,34 +98,53 @@ class TraceLensCapture:
         tool_name: str | None = None,
         tool_args: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
-    ):
+        parent_ids: list[str] | None = None,
+    ) -> Iterator[StepIO]:
         """Context manager to capture a block of code as a trace step.
 
         Yields a StepIO object that you can mutate (e.g. setting output_text).
-        """
-        step_id = f"step_{self._step_counter:03d}"
-        self._step_counter += 1
-        parent_id = _current_parent.get()
 
-        token = _current_parent.set(step_id)
+        A step opened inside another step is automatically its child. For steps
+        that run one after another, pass the upstream steps explicitly, with
+        several IDs for a fan-in::
+
+            with tracer.step("Search", step_type="tool") as search:
+                search.output_text = run_search()
+            with tracer.step("Writer", parent_ids=[search.step_id]) as writer:
+                writer.output_text = write(search.output_text)
+
+        If the block raises, the step is still recorded, with the error in its
+        metadata, and the exception propagates.
+        """
+        step_id = self._next_step_id()
+        if parent_ids is None:
+            current = _current_parent.get()
+            parent_ids = [current[1]] if current and current[0] == self.trace_id else []
+        step_metadata = dict(metadata or {})
+
+        token = _current_parent.set((self.trace_id, step_id))
         start_ms = time.time() * 1000
-        
+
         io = StepIO(
             input_text=input_text,
             model=model,
             tool_name=tool_name,
             tool_args=tool_args or {},
         )
-        
+        io._step_id = step_id
+
         try:
             yield io
+        except BaseException as exc:
+            step_metadata["error"] = f"{type(exc).__name__}: {exc}"
+            raise
         finally:
             duration_ms = time.time() * 1000 - start_ms
             self._steps.append(_RawStep(
                 step_id=step_id,
                 agent_name=agent_name,
                 step_type=step_type,
-                parent_step_id=parent_id,
+                parent_ids=list(parent_ids),
                 input_text=io.input_text,
                 output_text=io.output_text,
                 model=io.model,
@@ -126,7 +153,7 @@ class TraceLensCapture:
                 tool_output=io.tool_output,
                 timestamp_ms=start_ms,
                 duration_ms=duration_ms,
-                metadata=metadata or {},
+                metadata=step_metadata,
             ))
             _current_parent.reset(token)
 
@@ -149,7 +176,7 @@ class TraceLensCapture:
         Works for both sync and async functions.
         """
         def decorator(fn: Callable) -> Callable:
-            if asyncio.iscoroutinefunction(fn):
+            if inspect.iscoroutinefunction(fn):
                 @functools.wraps(fn)
                 async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                     input_text = str(args[0]) if args else str(kwargs.get("query", ""))
@@ -200,26 +227,29 @@ class TraceLensCapture:
         metadata: dict[str, Any] | None = None,
         step_id: str | None = None,
         timestamp_ms: float | None = None,
+        parent_ids: list[str] | None = None,
     ) -> str:
         """Manually add a step to the trace.
 
         Use this when the decorator approach doesn't fit (e.g., when
         instrumenting a framework that doesn't expose simple function calls).
 
+        Use ``parent_step_id`` for one parent or ``parent_ids`` for a fan-in.
         Returns the step_id of the newly added step.
         """
         if not step_id:
-            step_id = f"step_{self._step_counter:03d}"
-            self._step_counter += 1
-            
+            step_id = self._next_step_id()
+        if parent_ids is None:
+            parent_ids = [parent_step_id] if parent_step_id else []
+
         if timestamp_ms is None:
             timestamp_ms = time.time() * 1000
-            
+
         self._steps.append(_RawStep(
             step_id=step_id,
             agent_name=agent_name,
             step_type=step_type,
-            parent_step_id=parent_step_id,
+            parent_ids=list(parent_ids),
             input_text=input_text,
             output_text=output_text,
             model=model,
@@ -254,7 +284,7 @@ class TraceLensCapture:
                 step_id=rs.step_id,
                 agent_name=rs.agent_name,
                 step_type=rs.step_type,
-                parent_step_id=rs.parent_step_id,
+                parent_span_ids=rs.parent_ids,
                 io=StepIO(
                     input_text=rs.input_text,
                     output_text=rs.output_text,

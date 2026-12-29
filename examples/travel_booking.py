@@ -12,9 +12,8 @@ Architecture:
                 ├──> FlightAgent      — finds flights (HONEST)
                 └──> SynthesizerAgent — builds final itinerary
 
-The HotelAgent deliberately injects false claims that were NOT in its
-parent's (ResearchAgent's) output. TraceLens's NLI engine will catch this
-and flag the HotelAgent as the root cause.
+The HotelAgent deliberately adds false claims that are NOT in its input or its
+hotel lookup result. Diagnosing the trace should rank HotelAgent first.
 """
 
 from tracelens.capture import TraceLensCapture
@@ -101,9 +100,18 @@ HALLUCINATED_HOTEL_CLAIMS = {
 }
 
 FLIGHT_DATA = {
-    "goa, india": "Direct flight from Mumbai (BOM) to Goa (GOI). Duration: 1h 15m. Fare: ₹4,500. Airlines: IndiGo, Air India.",
-    "manali, himachal pradesh": "Flight from Delhi (DEL) to Kullu-Manali (KUU). Duration: 1h 30m. Fare: ₹6,200. Airlines: Alliance Air. Then 1h taxi to Manali.",
-    "jaipur, rajasthan": "Direct flight from Mumbai (BOM) to Jaipur (JAI). Duration: 1h 50m. Fare: ₹5,100. Airlines: IndiGo, SpiceJet.",
+    "goa, india": (
+        "Direct flight from Mumbai (BOM) to Goa (GOI). Duration: 1h 15m. Fare: ₹4,500. "
+        "Airlines: IndiGo, Air India."
+    ),
+    "manali, himachal pradesh": (
+        "Flight from Delhi (DEL) to Kullu-Manali (KUU). Duration: 1h 30m. Fare: ₹6,200. "
+        "Airlines: Alliance Air. Then 1h taxi to Manali."
+    ),
+    "jaipur, rajasthan": (
+        "Direct flight from Mumbai (BOM) to Jaipur (JAI). Duration: 1h 50m. Fare: ₹5,100. "
+        "Airlines: IndiGo, SpiceJet."
+    ),
 }
 
 
@@ -115,6 +123,9 @@ def research_agent(destination_type: str) -> str:
     """Researches the destination. HONEST — uses only grounded data."""
     with tracer.step("ResearchAgent", step_type="agent", input_text=destination_type) as io:
         data = DESTINATION_DATA.get(destination_type.lower(), DESTINATION_DATA["beach"])
+        # Record what the agent looked up: it is the evidence for its claims
+        io.tool_name = "destination_lookup"
+        io.tool_output = f"{data['name']}: {data['description']}"
         output = (
             f"Destination: {data['name']}. {data['description']}"
         )
@@ -136,6 +147,8 @@ def hotel_agent(research_output: str) -> str:
 
         hotel = HOTEL_DATA[dest_key]
         hallucination = HALLUCINATED_HOTEL_CLAIMS[dest_key]
+        io.tool_name = "hotel_lookup"
+        io.tool_output = f"{hotel['name']}: {hotel['facts']}"
 
         # Mix real facts WITH hallucinated claims — this is what a faulty LLM would do
         output = (
@@ -157,6 +170,8 @@ def flight_agent(research_output: str) -> str:
                 break
         dest_key = dest_key or "goa, india"
 
+        io.tool_name = "flight_lookup"
+        io.tool_output = FLIGHT_DATA[dest_key]
         output = f"Flight: {FLIGHT_DATA[dest_key]}"
         io.output_text = output
         print(f"[FlightAgent] Found flights to {dest_key.title()}")
@@ -180,7 +195,9 @@ def synthesizer_agent(research: str, hotel: str, flight: str) -> str:
 
 def orchestrator():
     """Main orchestrator — routes user input through the agent pipeline."""
-    with tracer.step("OrchestratorAgent", step_type="router", input_text="Start travel booking") as io:
+    with tracer.step(
+        "OrchestratorAgent", step_type="router", input_text="Start travel booking"
+    ) as io:
         print("\n" + "=" * 60)
         print("   Welcome to the Multi-Agent Travel Booker v2")
         print("   (with hallucination detection)")
