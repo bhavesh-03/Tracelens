@@ -31,6 +31,19 @@ the trace, review the evidence, and see a clear hypothesis for where to start.
 - Ranks suspect steps and shows the supporting evidence in a Streamlit dashboard.
 - Supports a Python SDK, HTTP ingestion API, CLI, and initial LangChain, CrewAI, and AutoGen hooks.
 
+## Research context: failure attribution
+
+Finding which agent and step caused a multi-agent failure is an active research area
+called **failure attribution**. Zhang et al. define the automated version of the
+problem and introduce the Who&When dataset of annotated failure logs in
+[Which Agent Causes Task Failures and When?](https://arxiv.org/abs/2505.00212) (2025).
+
+TraceLens works on one part of this problem: finding the step that likely introduced
+an *unsupported claim*. It does not cover other failures, such as poor planning or
+choosing the wrong tool, unless they produce such a claim. It has not been evaluated
+on Who&When, so the [benchmark](#benchmark) results below are not comparable with
+published ones.
+
 ## Quick start
 
 **Requirements:** Python 3.12+ and a provider API key for the configured judge model.
